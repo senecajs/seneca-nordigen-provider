@@ -6,47 +6,59 @@
 [![npm version](https://img.shields.io/npm/v/@seneca/nordigen-provider.svg)](https://npmjs.com/package/@seneca/nordigen-provider)
 [![build](https://github.com/senecajs/seneca-nordigen-provider/actions/workflows/build.yml/badge.svg)](https://github.com/senecajs/seneca-nordigen-provider/actions/workflows/build.yml)
 [![Known Vulnerabilities](https://snyk.io/test/github/senecajs/seneca-nordigen-provider/badge.svg)](https://snyk.io/test/github/senecajs/seneca-nordigen-provider)
-[![Coverage Status](https://coveralls.io/repos/senecajs/seneca-nordigen-provider/badge.svg?branch=main)](https://coveralls.io/github/senecajs/seneca-nordigen-provider?branch=main)
-[![Maintainability](https://api.codeclimate.com/v1/badges/08fb814c5070ad97330d/maintainability)](https://codeclimate.com/github/senecajs/seneca-nordigen-provider/maintainability)
 
 | ![Voxgig](https://www.voxgig.com/res/img/vgt01r.png) | This open source module is sponsored and supported by [Voxgig](https://www.voxgig.com). |
 |---|---|
 
+Provides access to the Nordigen API, now the [GoCardless Bank Account
+Data](https://developer.gocardless.com/bank-account-data/quick-start-guide) API,
+using the Seneca *provider* convention. Nordigen API entities are
+represented as Seneca entities so that they can be accessed using the
+Seneca entity API and messages.
+
 ## Install
 
+Requires Seneca 4 and Node.js 24 or later.
+
 ```sh
-$ npm install @seneca/nordigen-provider
+$ npm install seneca@^4 @seneca/entity @seneca/provider @seneca/env @seneca/nordigen-provider
 ```
 
-
-
-<!--START:options-->
 
 ## Quick Example
 
 ```js
 
-// Setup - get the key value (<SECRET>) separately from a vault or
+// Setup - get the key values (<SECRET>) separately from a vault or
 // environment variable.
-Seneca()
-  .use('promisify')
-  .use('entity')
-  .use('provider', {
+const seneca = Seneca()
+  .use('@seneca/entity')
+  // Get API keys using the @seneca/env plugin
+  .use('@seneca/env', {
+    var: {
+      $NORDIGEN_SECRET_ID: String,
+      $NORDIGEN_SECRET_KEY: String,
+    }
+  })
+  .use('@seneca/provider', {
     provider: {
       nordigen: {
         keys: {
-          secretId: { value: '<API-ID>' },
-          secretKey: { value: '<API-KEY>' },
+          secretId: { value: '$NORDIGEN_SECRET_ID' },
+          secretKey: { value: '$NORDIGEN_SECRET_KEY' },
         }
       }
     }
   })
-  .use('nordigen-provider')
+  .use('@seneca/nordigen-provider')
 
+await seneca.ready()
+
+// The banks of a country. The country is required.
 let list = await seneca.entity('provider/nordigen/institution')
-  .list$({country: 'IE'})
+  .list$({ country: 'IE' })
 
-Console.log('IE institutions', list)
+console.log('IE institutions', list)
 
 ```
 
@@ -68,35 +80,40 @@ If you're using this module and need help, you can:
 
 ## API
 
-### Options
+<!--START:options-->
 
-*None.*
+
+## Options
+
+* `debug` : boolean <i><small>false</small></i>
 
 
 <!--END:options-->
 
 <!--START:action-list-->
 
-### Action Patterns
 
-* ["role":"entity","base":"nordigen","cmd":"list","name":"institution","zone":"provider"](#-roleentitybasenordigencmdlistnameinstitutionzoneprovider-)
-* ["sys":"provider","get":"info","provider":"nordigen"](#-sysprovidergetinfoprovidernordigen-)
+## Action Patterns
+
+* [sys:entity,base:nordigen,cmd:list,name:institution,zone:provider](#-sysentitybasenordigencmdlistnameinstitutionzoneprovider-)
+* [sys:provider,get:info,provider:nordigen](#-sysprovidergetinfoprovidernordigen-)
 
 
 <!--END:action-list-->
 
 <!--START:action-desc-->
 
-### Action Descriptions
 
-### &laquo; `"role":"entity","base":"nordigen","cmd":"list","name":"institution","zone":"provider"` &raquo;
+## Action Descriptions
+
+### &laquo; `sys:entity,base:nordigen,cmd:list,name:institution,zone:provider` &raquo;
 
 No description provided.
 
 
 
 ----------
-### &laquo; `"sys":"provider","get":"info","provider":"nordigen"` &raquo;
+### &laquo; `sys:provider,get:info,provider:nordigen` &raquo;
 
 Get information about the provider.
 
@@ -107,13 +124,12 @@ Get information about the provider.
 
 <!--END:action-desc-->
 
-### Testing
+### Errors
 
-Note that since full tests can only bve run locally with valid API
-keys, coverage is not generate by Github Actions, and the local
-coverage is checked into git.
-
-### TODO: fix @seneca/doc
+* `no-country`: an institution list needs a country.
+* `nordigen-api-fail`: the API answered with an error. This includes keys
+  that the API does not accept: the plugin loads with them, and the first
+  entity message fails.
 
 ## Contributing
 
@@ -124,6 +140,11 @@ The [Senecajs org](https://github.com/senecajs/) encourages open participation. 
 ```sh
 npm run test
 ```
+
+Without credentials the tests run against a local mock of the API. To call
+the live API, copy `test/local-config-template.js` to
+`test/local-config.js` and fill in the keys, or set the environment
+variables `NORDIGEN_SECRET_ID` and `NORDIGEN_SECRET_KEY`.
 
 ## Background
 

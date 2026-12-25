@@ -2,7 +2,8 @@
 
 
 const Pkg = require('../package.json')
-const { NordigenLoader } = require('../nordigen-loader.js')
+
+const Nordigen = require('nordigen-node')
 
 
 type NordigenProviderOptions = {}
@@ -47,7 +48,8 @@ function NordigenProvider(this: any, options: NordigenProviderOptions) {
               let q = {
                 country: msg.q.country
               }
-              let res = await this.shared.sdk.institution.getInstitutions(q)
+              let res = await callSDK(() =>
+                this.shared.sdk.institution.getInstitutions(q))
 
               if (res.status_code) {
                 seneca.fail('nordigen-api-fail', { section: 'institution', q })
@@ -65,7 +67,8 @@ function NordigenProvider(this: any, options: NordigenProviderOptions) {
             action: async function(this: any, entize: any, msg: any) {
               let q = { id: ... }
 
-              let res = await this.shared.sdk.institution.getInstitution(q)
+              let res = await callSDK(() =>
+                this.shared.sdk.institution.getInstitution(q))
 
               if (res.status_code) {
                 seneca.fail('nordigen-api-fail', { section: 'institution', q })
@@ -86,9 +89,6 @@ function NordigenProvider(this: any, options: NordigenProviderOptions) {
 
 
   async function prepare(this: any) {
-    const NordigenModule: any = await NordigenLoader
-    const Nordigen = NordigenModule.default
-
     // TODO: define get:keys to get all the keys?
     let secretId =
       await this.post('sys:provider,get:key,provider:nordigen,key:secretId')
@@ -101,7 +101,10 @@ function NordigenProvider(this: any, options: NordigenProviderOptions) {
     }
 
     this.shared.sdk = new Nordigen(config)
-    await this.shared.sdk.generateToken()
+
+    // Keys that the API refuses do not stop the plugin from loading. The
+    // first entity message then fails with nordigen-api-fail.
+    await callSDK(() => this.shared.sdk.generateToken())
   }
 
 
@@ -111,6 +114,25 @@ function NordigenProvider(this: any, options: NordigenProviderOptions) {
     }
   }
 
+}
+
+
+// The SDK rejects when the API answers with an HTTP error status. Its error
+// holds the whole request, with the secret key or the access token, so it is
+// never passed on: an answer from the API resolves to its status code, and
+// any other failure to a plain error.
+async function callSDK(call: () => Promise<any>): Promise<any> {
+  try {
+    return await call()
+  }
+  catch (err: any) {
+    if (err.response) {
+      return { status_code: err.response.status }
+    }
+
+    const { code } = err
+    throw Object.assign(new Error(err.message), { code })
+  }
 }
 
 
