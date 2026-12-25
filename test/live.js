@@ -3,9 +3,8 @@ const Seneca = require('seneca')
 
 Seneca({ legacy: false })
   .test()
-  .use('promisify')
-  .use('entity')
-  .use('env', {
+  .use('@seneca/entity')
+  .use('@seneca/env', {
     debug: true,
     file: [__dirname + '/local-config.js;?'],
     var: {
@@ -13,7 +12,7 @@ Seneca({ legacy: false })
       $NORDIGEN_SECRET_KEY: String,
     }
   })
-  .use('provider', {
+  .use('@seneca/provider', {
     provider: {
       nordigen: {
         keys: {
