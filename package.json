@@ -46,9 +46,6 @@
   "engines": {
     "node": ">=24"
   },
-  "dependencies": {
-    "nordigen-node": "1.4.1"
-  },
   "peerDependencies": {
     "@seneca/entity": "^29.0.0",
     "@seneca/env": "^0.6.0",
