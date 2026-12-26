@@ -7,8 +7,6 @@ import * as Fs from 'fs'
 import * as Http from 'http'
 import * as Path from 'path'
 
-const Https = require('https')
-
 const Seneca = require('seneca')
 const SenecaMsgTest = require('seneca-msg-test')
 
@@ -41,9 +39,6 @@ const TEST_TOKEN = 'test-access-token'
 if (!LIVE) {
   process.env.NORDIGEN_SECRET_ID = TEST_SECRET_ID
   process.env.NORDIGEN_SECRET_KEY = TEST_SECRET_KEY
-
-  // The mock takes the place of the API host, so no proxy may come first.
-  process.env.no_proxy = '*'
 }
 
 
@@ -117,14 +112,12 @@ describe('nordigen-provider', () => {
       assert.deepEqual(api.calls, [
         {
           method: 'POST',
-          host: API_HOST,
           url: '/api/v2/token/new/',
           auth: undefined,
           body: { secret_key: TEST_SECRET_KEY, secret_id: TEST_SECRET_ID },
         },
         {
           method: 'GET',
-          host: API_HOST,
           url: '/api/v2/institutions/?country=IE',
           auth: 'Bearer ' + TEST_TOKEN,
           body: undefined,
@@ -183,7 +176,7 @@ describe('nordigen-provider', () => {
     await assert.rejects(
       seneca.entity('provider/nordigen/institution').list$({ country: 'IE' }),
       (err: any) => {
-        assert.equal(err.code, 'ECONNRESET')
+        assert.equal(err.code, 'UND_ERR_SOCKET')
         assertNoSecret(err)
         return true
       })
@@ -209,7 +202,37 @@ describe('nordigen-provider', () => {
       seneca.entity('provider/nordigen/institution').list$({ country: 'IE' }),
       { code: 'nordigen-api-fail' })
 
-    assert.equal(api.calls[1].auth, undefined)
+    // There is no token, so the institutions are not asked for.
+    assert.deepEqual(api.calls.map((call) => call.url),
+      ['/api/v2/token/new/', '/api/v2/token/new/'])
+
+    // The plugin recovers when the API accepts the keys.
+    api.answer = null
+    const list = await seneca.entity('provider/nordigen/institution')
+      .list$({ country: 'IE' })
+    assert.equal(list.length, 2)
+
+    await seneca.close()
+  })
+
+
+  test('token-expired', async (t) => {
+    if (!api) return t.skip('needs the mock API')
+
+    const seneca = await makeSeneca()
+    const institution = seneca.entity('provider/nordigen/institution')
+
+    // The API no longer accepts the token of the plugin. The message gets a
+    // new one.
+    api.token = TEST_TOKEN + '-2'
+    assert.equal((await institution.list$({ country: 'IE' })).length, 2)
+
+    assert.deepEqual(api.calls.map((call) => [call.url, call.auth]), [
+      ['/api/v2/token/new/', undefined],
+      ['/api/v2/institutions/?country=IE', 'Bearer ' + TEST_TOKEN],
+      ['/api/v2/token/new/', undefined],
+      ['/api/v2/institutions/?country=IE', 'Bearer ' + TEST_TOKEN + '-2'],
+    ])
 
     await seneca.close()
   })
@@ -227,13 +250,12 @@ describe('nordigen-provider', () => {
     })
 
     assert.equal(err.code, 'plugin_init')
-    assert.equal(err.details.plugin_error, 'socket hang up')
+    assert.equal(err.details.plugin_error,
+      'Nordigen API request failed: other side closed')
 
-    // The error has the plugin definition, with the SDK in its shared data.
-    // Seneca hides the keys of the SDK when it prints the error. They are in
-    // no other place.
+    // The error has the plugin definition, with the client in its shared
+    // data.
     assert.notEqual(err.details.shared.sdk, undefined)
-    delete err.details.shared.sdk
     assertNoSecret(err)
   })
 
@@ -301,7 +323,6 @@ const INSTITUTIONS = [
 
 type MockCall = {
   method?: string
-  host?: string
   url?: string
   auth?: string
   body: any
@@ -309,6 +330,8 @@ type MockCall = {
 
 type MockApi = {
   calls: MockCall[]
+  // The token that the API gives out and accepts.
+  token: string
   // Replaces every answer: a response, or the end of the connection.
   answer: null | 'hangup' | { status: number, body: any }
   reset: () => void
@@ -317,14 +340,16 @@ type MockApi = {
 
 
 // A local stand-in for the two API calls that the plugin makes: POST
-// token/new and GET institutions. The SDK has a fixed API address, so HTTPS
-// requests go to the local server instead. The rest of the SDK is real.
+// token/new and GET institutions. Requests to the address of the API go to
+// the local server instead.
 async function makeMockApi(): Promise<MockApi> {
   const api: MockApi = {
     calls: [],
+    token: TEST_TOKEN,
     answer: null,
     reset: () => {
       api.calls = []
+      api.token = TEST_TOKEN
       api.answer = null
     },
     close: () => new Promise<void>((resolve) => {
@@ -340,7 +365,6 @@ async function makeMockApi(): Promise<MockApi> {
     req.on('end', () => {
       api.calls.push({
         method: req.method,
-        host: req.headers.host,
         url: req.url,
         auth: req.headers.authorization,
         body: '' === body ? undefined : JSON.parse(body),
@@ -362,11 +386,15 @@ async function makeMockApi(): Promise<MockApi> {
       }
       else if ('POST /api/v2/token/new/' === call) {
         out = {
-          access: TEST_TOKEN,
+          access: api.token,
           access_expires: 86400,
           refresh: 'test-refresh-token',
           refresh_expires: 2592000,
         }
+      }
+      else if ('Bearer ' + api.token !== req.headers.authorization) {
+        status = 401
+        out = { status_code: 401, summary: 'Invalid token' }
       }
       else if ('GET /api/v2/institutions/' === call) {
         const country = url.searchParams.get('country') || ''
@@ -387,16 +415,10 @@ async function makeMockApi(): Promise<MockApi> {
 
   const { port } = server.address() as { port: number }
 
-  mock.method(Https, 'request', (options: any, onResponse: any) => {
-    assert.equal(options.hostname, API_HOST)
-
-    return Http.request({
-      method: options.method,
-      path: options.path,
-      headers: { ...options.headers, host: options.hostname },
-      hostname: '127.0.0.1',
-      port,
-    }, onResponse)
+  const fetch = globalThis.fetch
+  mock.method(globalThis, 'fetch', (url: URL, options: any) => {
+    assert.equal(url.origin, 'https://' + API_HOST)
+    return fetch(`http://127.0.0.1:${port}${url.pathname}${url.search}`, options)
   })
 
   return api

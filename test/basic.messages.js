@@ -15,8 +15,7 @@ module.exports = {
         name: 'nordigen',
         version: Pkg.version,
         sdk: {
-          name: 'nordigen-node',
-          version: Pkg.dependencies['nordigen-node'],
+          name: 'nordigen',
           baseUrl: 'https://bankaccountdata.gocardless.com/api/v2'
         }
       },

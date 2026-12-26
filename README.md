@@ -62,6 +62,45 @@ console.log('IE institutions', list)
 
 ```
 
+## API client
+
+For the other calls of the API, get the client that the plugin uses. It has
+the methods of the `nordigen-node` package:
+
+```js
+const nordigen = seneca.export('NordigenProvider/sdk')()
+
+// Ask for access to the accounts of an end user, who opens session.link.
+const session = await nordigen.initSession({
+  redirectUrl: 'https://example.com/done',
+  institutionId: list[0].id,
+  referenceId: 'order-1',
+})
+
+// Then read the accounts.
+const requisition = await nordigen.requisition.getRequisitionById(session.id)
+const account = nordigen.account(requisition.accounts[0])
+const transactions = await account.getTransactions({ dateFrom: '2026-01-01' })
+```
+
+* `institution`: `getInstitutions`, `getInstitutionById`
+* `agreement`: `createAgreement`, `getAgreements`, `getAgreementById`,
+  `deleteAgreement`, `acceptAgreement`
+* `requisition`: `createRequisition`, `getRequisitions`,
+  `getRequisitionById`, `deleteRequisition`
+* `account(id)`: `getMetadata`, `getDetails`, `getBalances`,
+  `getTransactions`
+* `initSession`, `request({ endpoint, parameters, method })`,
+  `generateToken`, `exchangeToken`, `token`
+
+The client gets an access token when it needs one, and a new one before the
+token expires or when the API refuses it. A `token` that you set yourself is
+used as it is.
+
+If the API answers with an error, a method resolves to an object with a
+`status_code`, and normally a `summary` and a `detail`. If there is no answer,
+the method rejects. The keys and the token are not in the errors.
+
 ## More Examples
 
 See [test/](test/) for more usage examples.

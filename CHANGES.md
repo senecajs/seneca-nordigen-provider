@@ -1,6 +1,6 @@
 # Changes
 
-## 1.0.0 2026-12-25
+## 1.0.0 2026-12-26
 
 First entry of this change log. Earlier versions are on npm and in the git
 history.
@@ -13,20 +13,25 @@ history.
 * The `seneca-promisify` peer dependency is removed. Seneca 4 has promises
   built in; do not call `use('promisify')` (D4).
 * Node.js 24 or later (`engines.node` `>=24`, was `>=16`).
-* `nordigen-node` is 1.4.1 (was 1.1.1). Nordigen is now GoCardless Bank
-  Account Data, and the SDK calls `https://bankaccountdata.gocardless.com/api/v2`
-  (was `https://ob.nordigen.com/api/v2`). The message
-  `sys:provider,provider:nordigen,get:info` returns the new `sdk.version` and
-  `sdk.baseUrl`.
-* A method that you call on the exported SDK (`NordigenProvider/sdk`) now
-  rejects when the API answers with an HTTP error, because the new SDK does.
-  Before, it resolved to an object with a `status_code`. That error holds the
-  request, with the secret key or the access token, so do not log it.
-* The entity messages behave as before. An API error is still
-  `nordigen-api-fail`, and keys that the API refuses still do not stop the
-  plugin from loading. The plugin never passes on the SDK error itself.
-* `nordigen-loader.js` is removed from the package. The SDK now has a CommonJS
-  build, so the plugin loads it with `require`.
+* The plugin has its own API client and no dependencies. The `nordigen-node`
+  package is removed: its current release contains a copy of axios from 2022
+  with known security problems. Nordigen is now GoCardless Bank Account Data,
+  and the client calls `https://bankaccountdata.gocardless.com/api/v2` (was
+  `https://ob.nordigen.com/api/v2`).
+* `NordigenProvider/sdk` exports this client. It has the methods of
+  `nordigen-node`, and as before a method resolves to an object with a
+  `status_code` when the API answers with an error. The `secretId`,
+  `secretKey` and `headers` properties are removed, so that the keys and the
+  token are not printed or logged with the client.
+* The client replaces its access token before it expires, or when the API
+  refuses it. Before, all calls failed once the plugin had run for 24 hours.
+* The message `sys:provider,provider:nordigen,get:info` returns the `sdk.name`
+  `nordigen` (was `nordigen-node`), the new `sdk.baseUrl` and no
+  `sdk.version`.
+* The entity messages behave as before. An API error is `nordigen-api-fail`,
+  and keys that the API refuses do not stop the plugin from loading.
+* `nordigen-loader.js`, which loaded `nordigen-node`, is removed from the
+  package.
 * Tests: without credentials all tests run against a local mock of the API
   (they needed live credentials before). With `test/local-config.js`, or the
   environment variables `NORDIGEN_SECRET_ID` and `NORDIGEN_SECRET_KEY`, they
